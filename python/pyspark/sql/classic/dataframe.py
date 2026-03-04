@@ -1813,8 +1813,64 @@ class DataFrame(ParentDataFrame, PandasMapOpsMixin, PandasConversionMixin):
     def writeTo(self, table: str) -> "DataFrameWriterV2":
         return DataFrameWriterV2(self, table)
 
-    def mergeInto(self, table: str, condition: Column) -> "MergeIntoWriter":
-        return MergeIntoWriter(self, table, condition)
+    def mergeInto(
+        self,
+        table: Optional[str] = None,
+        condition: Optional[Column] = None,
+        *,
+        path: Optional[str] = None,
+        format: str = "delta",
+    ) -> "MergeIntoWriter":
+        """
+        Merge the contents of this :class:`DataFrame` into a target table.
+
+        Parameters
+        ----------
+        table : str, optional
+            Name of the target table registered in the catalog.
+        condition : :class:`Column`
+            Merge condition between source (this DataFrame) and target.
+        path : str, optional
+            Storage path of the target table. When specified, the target will be
+            resolved using ``<format>.`path``` semantics (for example
+            ``delta.`/path/to/table```), without requiring catalog registration.
+        format : str, default "delta"
+            Provider name to use when ``path`` is specified (for example "delta").
+
+        Notes
+        -----
+        - Exactly one of ``table`` or ``path`` must be provided.
+        - When ``path`` is provided, ``format`` controls how the target is resolved.
+        """
+
+        # Backwards-compatibility: positional call mergeInto(table, condition)
+        # still works because Python will bind the first argument to ``table``
+        # and the second to ``condition``.
+
+        if path is not None and table is not None:
+            raise PySparkValueError(
+                errorClass="CANNOT_SET_TOGETHER",
+                messageParameters={"arg_list": "table and path"},
+            )
+
+        if path is None and table is None:
+            raise PySparkValueError(
+                errorClass="MISSING_REQUIRED_ARGUMENT",
+                messageParameters={"arg_name": "table or path"},
+            )
+
+        if condition is None:
+            raise PySparkValueError(
+                errorClass="MISSING_REQUIRED_ARGUMENT",
+                messageParameters={"arg_name": "condition"},
+            )
+
+        if path is not None:
+            target = f"{format}.`{path}`"
+        else:
+            target = cast(str, table)
+
+        return MergeIntoWriter(self, target, condition)
 
     def pandas_api(
         self, index_col: Optional[Union[str, List[str]]] = None
